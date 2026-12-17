@@ -44,40 +44,30 @@ def load_knowledge_base() -> tuple[str, list[str]]:
     try:
         from pypdf import PdfReader
 
-        # Prioritaskan dokumen Knowledge Base utama (baca seluruh halaman)
-        kb_file = BASE_DIR / "Panduan_Mitigasi_Bencana_Indonesia_Knowledge_Base.pdf"
-        if kb_file.exists():
-            reader = PdfReader(str(kb_file))
+        # Hanya file PDF di folder proyek yang boleh menjadi dataset.
+        pdf_files = sorted(BASE_DIR.glob("*.pdf"), key=lambda path: path.name.lower())
+        primary_name = "Panduan_Mitigasi_Bencana_Indonesia_Knowledge_Base.pdf"
+
+        for pdf_file in pdf_files:
+            reader = PdfReader(str(pdf_file))
             pages_text = []
             for i, page in enumerate(reader.pages):
                 extracted = page.extract_text() or ""
                 if extracted.strip():
                     pages_text.append(f"[Hal {i+1}] {extracted.strip()}")
             if pages_text:
-                texts.append(f"=== DATASET UTAMA: {kb_file.name} ===\n" + "\n".join(pages_text))
-                loaded_files.append(kb_file.name)
-
-        # Baca juga buku saku BMKG (15 halaman awal) sebagai referensi tambahan
-        for pdf_file in sorted(BASE_DIR.glob("*BMKG*.pdf")):
-            reader = PdfReader(str(pdf_file))
-            pages_text = []
-            for i, page in enumerate(reader.pages[:15]):
-                extracted = page.extract_text() or ""
-                if extracted.strip():
-                    pages_text.append(f"[Hal {i+1}] {extracted.strip()}")
-            if pages_text:
-                texts.append(f"=== REFERENSI TAMBAHAN: {pdf_file.name} ===\n" + "\n".join(pages_text))
+                dataset_type = "DATASET UTAMA" if pdf_file.name == primary_name else "REFERENSI TAMBAHAN"
+                texts.append(f"=== {dataset_type}: {pdf_file.name} ===\n" + "\n".join(pages_text))
                 loaded_files.append(pdf_file.name)
     except ImportError:
         st.warning("Library pypdf belum terinstal. Jalankan: pip install pypdf")
 
-    # Membaca file .txt atau .md tambahan jika ada
-    for txt_file in sorted(BASE_DIR.glob("*")):
-        if txt_file.suffix.lower() in {".txt", ".md"}:
-            texts.append(f"=== SUMBER TEKS: {txt_file.name} ===\n{txt_file.read_text(encoding='utf-8')}")
-            loaded_files.append(txt_file.name)
-
     return "\n\n".join(texts)[:75000], loaded_files
+
+
+def format_dataset_name(filename: str) -> str:
+    """Buat label PDF yang ringkas untuk sidebar tanpa mengubah nama/path asli."""
+    return Path(filename).stem.replace("_", " ").replace("-", " ")
 
 knowledge_context, loaded_sources = load_knowledge_base()
 
@@ -126,7 +116,7 @@ with st.sidebar:
     if loaded_sources:
         st.success(f"📚 {len(loaded_sources)} Dataset Aktif:")
         for src in loaded_sources:
-            st.caption(f"• {src}")
+            st.caption(f"• {format_dataset_name(src)}")
 
     quick_prompts = {
         "🌋 Mitigasi Gempa Bumi": "Bagaimana langkah penyelamatan diri sebelum, saat, dan setelah terjadi gempa bumi jika berada di dalam bangunan?",
