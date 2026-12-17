@@ -1,15 +1,17 @@
 """SIAGA-Bot: chatbot edukasi mitigasi bencana berbasis RAG dan Gemini."""
 import json
 import os
+import time
 from pathlib import Path
 
 import requests
 import streamlit as st
+from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 st.set_page_config(page_title="SIAGA-Bot | Asisten Mitigasi Bencana", page_icon="🛡️", layout="centered")
 
@@ -84,31 +86,41 @@ def registered_documents() -> list[Document]:
     return documents
 
 
-def chunk_documents(documents: list[Document], chunk_size: int = 1400, overlap: int = 220) -> list[Document]:
-    chunks = []
-    for document in documents:
-        text = document.page_content
-        start = 0
-        while start < len(text):
-            end = min(start + chunk_size, len(text))
-            chunk_text = text[start:end].strip()
-            if chunk_text:
-                chunks.append(Document(page_content=chunk_text, metadata=document.metadata.copy()))
-            if end >= len(text):
-                break
-            start = end - overlap
-    return chunks
+def chunk_documents(documents: list[Document], chunk_size: int = 1200, chunk_overlap: int = 200) -> list[Document]:
+    splitter = RecursiveCharacterTextSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+    return splitter.split_documents(documents)
 
 
-@st.cache_resource(show_spinner="Membangun indeks pengetahuan...")
-def build_vector_store() -> tuple[InMemoryVectorStore, tuple[str, ...]]:
+@st.cache_resource(show_spinner="Memuat indeks pengetahuan...")
+def build_vector_store() -> tuple[FAISS, tuple[str, ...]]:
+    embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
+    vectorstore_path = str(BASE_DIR / "vectorstore")
+    if os.path.exists(vectorstore_path):
+        vector_store = FAISS.load_local(
+            vectorstore_path,
+            embeddings,
+            allow_dangerous_deserialization=True,
+        )
+        sources = tuple(sorted({
+            doc.metadata["source"]
+            for doc in vector_store.docstore._dict.values()
+            if "source" in doc.metadata
+        }))
+        return vector_store, sources
+
     documents = registered_documents()
     if not documents:
         raise RuntimeError("Dokumen terdaftar belum tersedia.")
-    chunks = chunk_documents(documents)
-    embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
-    vector_store = InMemoryVectorStore(embedding=embeddings)
-    vector_store.add_documents(chunks)
+    chunks = chunk_documents(documents, chunk_size=1200, chunk_overlap=200)
+
+    batch_size = 40
+    vector_store = FAISS.from_documents(chunks[:batch_size], embeddings)
+    for start in range(batch_size, len(chunks), batch_size):
+        time.sleep(65)
+        batch = chunks[start:start + batch_size]
+        vector_store.add_documents(batch)
+
+    vector_store.save_local(vectorstore_path)
     return vector_store, tuple(sorted({doc.metadata["source"] for doc in documents}))
 
 
