@@ -33,14 +33,14 @@ Skrip menghasilkan satu Markdown per halaman di `knowledge/` dan `knowledge/regi
 
 1. `scripts/ocr_bmkg.py` merender setiap halaman BMKG, mentranskripsikannya dengan Gemini, lalu membuat manifest sumber.
 2. `app.py` membaca hanya PDF Panduan Mitigasi dan file Markdown yang tercantum di `knowledge/registry.json`.
-3. Teks dipecah menjadi chunk dengan metadata sumber dan halaman.
-4. `GoogleGenerativeAIEmbeddings` membuat embedding dan `InMemoryVectorStore` menyimpan indeks yang di-cache Streamlit.
+3. Teks dipecah menjadi chunk (`chunk_size=1200`, `chunk_overlap=200`) dengan metadata sumber dan halaman.
+4. `GoogleGenerativeAIEmbeddings` membuat embedding secara bertahap (batching) dan menyimpannya secara permanen menggunakan **FAISS** di folder `vectorstore/` agar langsung dimuat tanpa memicu batas kuota API.
 5. Setiap pertanyaan mengambil lima chunk paling relevan. Enam message terakhir ikut menjadi query retrieval agar pertanyaan lanjutan tetap memiliki konteks.
 6. Gemini dapat memanggil `hitung_tas_siaga` atau `gempa_terkini`. Tool gempa mengambil data terbaru dari endpoint resmi BMKG dan mencantumkan waktu kejadian serta sumber.
 
 ## Deploy ke Streamlit Community Cloud
 
-1. Push repository ke GitHub.
+1. Push repository ke GitHub (termasuk folder `vectorstore/` dan aset logo).
 2. Pilih `app.py` sebagai entry point.
 3. Di pengaturan aplikasi, tambahkan secret `GEMINI_API_KEY`.
 4. Jangan mengunggah `.env` atau menaruh API key di source code.
