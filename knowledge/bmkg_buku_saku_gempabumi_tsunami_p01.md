@@ -1,0 +1,14 @@
+# BMKG Buku Saku Gempabumi dan Tsunami — Halaman 1
+
+BMKG
+
+Buku Suku
+
+# Mengenal
+# Gempabumi
+# &
+# Tsunami
+
+PUSAT GEMPABUMI DAN TSUNAMI
+KEDEPUTIAN BIDANG GEOFISIKA
+BADAN METEOROLOGI KLIMATOLOGI DAN GEOFISIKA
