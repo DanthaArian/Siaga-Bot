@@ -13,7 +13,19 @@ from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-st.set_page_config(page_title="SIAGA-Bot | Asisten Mitigasi Bencana", page_icon="🛡️", layout="centered")
+st.set_page_config(page_title="SIAGA-Bot | Asisten Mitigasi Bencana", page_icon="logosiagabot.jpeg", layout="centered")
+
+st.markdown(
+    """
+    <style>
+    [data-testid="stSidebar"] img,
+    [data-testid="stImage"] img {
+        border-radius: 12px;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
@@ -204,18 +216,27 @@ def retrieval_query(prompt: str, history: list) -> str:
     return "\n".join(recent + [prompt])
 
 
-def retrieve_context(prompt: str, history: list) -> tuple[str, list[dict]]:
+def format_citation(title: str, page) -> str:
+    page_text = f"Halaman {page}"
+    if page_text.lower() in title.lower():
+        return title
+    return f"{title} — {page_text}"
+
+
+def retrieve_context(prompt: str, history: list) -> tuple[str, list[str]]:
     results = vector_store.similarity_search(retrieval_query(prompt, history), k=5)
     sources = []
     blocks = []
     seen = set()
     for result in results:
         metadata = result.metadata
-        citation = (metadata.get("title", metadata.get("source", "Dokumen")), metadata.get("page", "?"))
-        if citation not in seen:
-            sources.append({"title": citation[0], "page": citation[1], "source": metadata.get("source", "")})
-            seen.add(citation)
-        blocks.append(f"[Sumber: {citation[0]} | Halaman: {citation[1]}]\n{result.page_content}")
+        title = metadata.get("title", metadata.get("source", "Dokumen"))
+        page = metadata.get("page", "?")
+        citation_label = format_citation(title, page)
+        if citation_label not in seen:
+            sources.append(citation_label)
+            seen.add(citation_label)
+        blocks.append(f"[Sumber: {citation_label}]\n{result.page_content}")
     return "\n\n---\n\n".join(blocks), sources
 
 
@@ -236,6 +257,7 @@ if "chat_history" not in st.session_state:
     reset_chat()
 
 with st.sidebar:
+    st.image("logosiagabot.jpeg", width=110)
     st.header("🛡️ Menu Cepat SIAGA-Bot")
     st.success(f"📚 {len(loaded_sources)} Dataset Aktif:")
     for src in loaded_sources:
@@ -267,8 +289,12 @@ with st.sidebar:
         reset_chat()
         st.rerun()
 
-st.title("🛡️ SIAGA-Bot")
-st.markdown("**Sistem Informasi & Asisten Panduan Mitigasi Bencana**")
+col_logo, col_title = st.columns([1, 5], vertical_alignment="center")
+with col_logo:
+    st.image("logosiagabot.jpeg", width=90)
+with col_title:
+    st.title("SIAGA-Bot")
+    st.markdown("**Sistem Informasi & Asisten Panduan Mitigasi Bencana**")
 for chat in st.session_state["chat_history"]:
     if isinstance(chat, (SystemMessage, ToolMessage)):
         continue
@@ -292,10 +318,12 @@ with st.chat_message("assistant"):
                 SystemMessage(content=f"{SYSTEM_PROMPT}\n\nKONTEKS RAG UNTUK PERTANYAAN INI:\n{context}"),
                 *st.session_state["chat_history"][1:],
             ]
+            used_tools = False
             response = client_gemini.invoke(messages)
             for _ in range(3):
                 if not getattr(response, "tool_calls", None):
                     break
+                used_tools = True
                 messages.append(response)
                 for tool_call in response.tool_calls:
                     tool_map = {tool.name: tool for tool in TOOLS}
@@ -304,8 +332,8 @@ with st.chat_message("assistant"):
                     messages.append(ToolMessage(content=str(result), tool_call_id=tool_call["id"]))
                 response = client_gemini.invoke(messages)
             answer = response_text(response)
-            if citations:
-                answer += "\n\n**Sumber rujukan:**\n" + "\n".join(f"- {item['title']} — halaman {item['page']}" for item in citations)
+            if not used_tools and citations:
+                answer += "\n\n**Sumber rujukan:**\n" + "\n".join(f"- {item}" for item in citations)
             st.markdown(answer)
             st.session_state["chat_history"].append(AIMessage(content=answer))
         except Exception as error:
